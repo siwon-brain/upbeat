@@ -1,9 +1,10 @@
 import * as C from './core.js';
 import * as AI from './ai.js';
+import * as X from './extras.js';
 
 const KEY = 'openai-key', STORE = 'upbeat-v1';
 const MODELS = [['gpt-6.2-sol','GPT-6.2 Sol (recommended)'],['gpt-6.3-astra','GPT-6.3 Astra (strongest, about 4x cost)'],['gpt-6-luna','GPT-6 Luna (cheapest, less capable)']];
-const fresh = () => ({ v:1, profile:null, hideKcal:false, model:MODELS[0][0], meals:[], tasks:[], done:{}, chat:[] });
+const fresh = () => ({ v:1, profile:null, hideKcal:false, model:MODELS[0][0], meals:[], tasks:[], done:{}, chat:[], focus:{}, social:{}, chal:{}, breaths:0, limits:X.cleanLimits(), timer:null });
 let S = load(), apiKey = '', tab = 'today', day = C.dayKey(), busy = false, closers = [];
 function load() { try { const s = JSON.parse(localStorage.getItem(STORE)); return s?.v === 1 ? { ...fresh(), ...s } : fresh(); } catch { return fresh(); } }
 function save() {
@@ -24,7 +25,7 @@ function h(tag, props = {}, ...kids) {
   }
   e.append(...kids.flat(9).filter(x => x != null && x !== false)); return e;
 }
-const P = { home:'M3 11l9-8 9 8v10h-6v-6H9v6H3z', food:'M6 2v8a3 3 0 0 0 6 0V2M9 2v20M18 2c-3 2-3 10 0 11v9', chat:'M21 12a8 8 0 0 1-8 8H4l2-4a8 8 0 1 1 15-4z', plan:'M4 5h16v16H4zM4 10h16M8 2v5M16 2v5M9 15l2 2 4-4', check:'M9 3l-6 4 2 5 2-1v10h10V11l2 1 2-5-6-4a3 3 0 0 1-6 0z', gear:'M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0', left:'M15 5l-7 7 7 7', right:'M9 5l7 7-7 7', x:'M5 5l14 14M19 5L5 19', send:'M4 12h15M13 6l6 6-6 6' };
+const P = { grid:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', home:'M3 11l9-8 9 8v10h-6v-6H9v6H3z', food:'M6 2v8a3 3 0 0 0 6 0V2M9 2v20M18 2c-3 2-3 10 0 11v9', chat:'M21 12a8 8 0 0 1-8 8H4l2-4a8 8 0 1 1 15-4z', plan:'M4 5h16v16H4zM4 10h16M8 2v5M16 2v5M9 15l2 2 4-4', check:'M9 3l-6 4 2 5 2-1v10h10V11l2 1 2-5-6-4a3 3 0 0 1-6 0z', gear:'M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M6 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0', left:'M15 5l-7 7 7 7', right:'M9 5l7 7-7 7', x:'M5 5l14 14M19 5L5 19', send:'M4 12h15M13 6l6 6-6 6' };
 function icon(n) { const s = document.createElementNS('http://www.w3.org/2000/svg','svg'); s.setAttribute('viewBox','0 0 24 24'); s.setAttribute('aria-hidden','true'); const p = document.createElementNS('http://www.w3.org/2000/svg','path'); p.setAttribute('d',P[n]); s.append(p); return s; }
 const ib = (n, label, onclick, cls = '') => h('button', { class:`icon ${cls}`, 'aria-label':label, onclick }, icon(n));
 const btn = (t, onclick, cls = '') => h('button', { class:cls, onclick }, t);
@@ -75,8 +76,8 @@ const photoButtons = cb => h('div', { class:'row' }, btn('Take photo', () => pic
 function render(scroll) {
   const app = document.getElementById('app'), nav = document.getElementById('nav'); document.querySelector('.composer')?.remove();
   if (!S.profile) { nav.replaceChildren(); app.replaceChildren(...welcome()); return; }
-  app.className = tab === 'coach' ? 'chat' : ''; app.replaceChildren(...{ today, meals, coach:coachView, plan, checks }[tab]());
-  nav.replaceChildren(...[['today','home','Today'],['meals','food','Meals'],['coach','chat','Coach'],['plan','plan','Plan'],['checks','check','Checks']].map(([t, i, l]) => h('button', { class:tab === t ? 'on' : '', 'aria-current':tab === t ? 'page' : null, onclick:() => go(t) }, icon(i), l)));
+  app.className = tab === 'coach' ? 'chat' : ''; app.replaceChildren(...{ today, meals, coach:coachView, plan, tools }[tab]());
+  nav.replaceChildren(...[['today','home','Today'],['meals','food','Meals'],['coach','chat','Coach'],['plan','plan','Plan'],['tools','grid','Tools']].map(([t, i, l]) => h('button', { class:tab === t ? 'on' : '', 'aria-current':tab === t ? 'page' : null, onclick:() => go(t) }, icon(i), l)));
   if (scroll) scrollTo(0, 0);
 }
 function go(t) { tab = t; if (t === 'today' || t === 'meals') day = C.dayKey(); render(true); if (t === 'coach') scrollTo(0, document.body.scrollHeight); }
@@ -110,7 +111,7 @@ function taskRow(t, key) {
 const emptyPlan = () => [h('p', {}, 'Your plan is empty. Build it with your coach.'), btn('Plan with my coach', () => { go('coach'); }, 'pri full')];
 function today() {
   const ts = C.tasksFor(S, day), ms = S.meals.filter(m => m.day === day);
-  return [head('Today'), installCard() || '', energyCard(), btn('Add a meal', addMeal, 'pri full'), h('h2', {}, 'Your tasks'), h('div', { class:'card' }, ts.length ? ts.map(t => taskRow(t, day)) : S.tasks.some(t => !t.ended) ? h('p', {}, 'Nothing planned today.') : emptyPlan()), h('h2', {}, 'Meals'), h('div', { class:'card' }, ms.length ? ms.map(mealRow) : h('p', { class:'mute' }, 'Nothing logged yet.'))];
+  return [head('Today'), installCard() || '', timerCard() || '', energyCard(), btn('Add a meal', addMeal, 'pri full'), h('h2', {}, 'Your tasks'), h('div', { class:'card' }, ts.length ? ts.map(t => taskRow(t, day)) : S.tasks.some(t => !t.ended) ? h('p', {}, 'Nothing planned today.') : emptyPlan()), ...challengeCard(), h('h2', {}, 'Meals'), h('div', { class:'card' }, ms.length ? ms.map(mealRow) : h('p', { class:'mute' }, 'Nothing logged yet.'))];
 }
 const dayLabel = k => k === C.dayKey() ? 'Today' : new Date(k + 'T12:00').toLocaleDateString('en-SG', { weekday:'short', day:'numeric', month:'short' });
 const dayNav = () => h('div', { class:'row between' }, ib('left','Previous day',() => { day = C.addDays(day, -1); render(); }), h('b', {}, dayLabel(day)), h('button', { class:'icon', 'aria-label':'Next day', disabled:day >= C.dayKey(), onclick:() => { day = C.addDays(day, 1); render(); } }, icon('right')));
@@ -228,7 +229,7 @@ function taskForm(t) {
   const close = sheet(t ? 'Edit task' : 'Add a task', field('Task', n), field('Details (optional)', d), field('Minutes (optional)', m), h('label', {}, 'Days'), ch, btn('Save task', () => { const v = cleanTask({ title:n.value.trim(), detail:d.value.trim(), minutes:m.value, days:[...sel] }); if (!v.title || !v.days.length) return toast('Add a name and at least one day.'); t ? Object.assign(t, v) : S.tasks.push({ ...v, id:id(), created:C.dayKey() }); save(); close(); render(); }, 'pri full'), t && btn('Remove from plan', () => { t.ended = C.dayKey(); save(); close(); render(); }, 'full'));
 }
 
-function checks() { return [head('Checks'), h('div', { class:'card' }, h('h3', {}, 'Outfit check'), h('p', {}, 'Lay the clothes flat or hang them up, then get honest feedback on colours and occasion.'), btn('Check an outfit', outfit, 'pri full')), h('div', { class:'card' }, h('h3', {}, 'Posture check'), h('p', {}, 'A two-minute check against a wall. No photo needed.'), btn('Start posture check', posture, 'pri full'))]; }
+const checkCards = () => [h('div', { class:'card' }, h('h3', {}, 'Outfit check'), h('p', {}, 'Lay the clothes flat or hang them up, then get honest feedback on colours and occasion.'), btn('Check an outfit', outfit, 'pri full')), h('div', { class:'card' }, h('h3', {}, 'Posture check'), h('p', {}, 'A two-minute check against a wall. No photo needed.'), btn('Start posture check', posture, 'pri full'))];
 function outfit() {
   if (viaChat()) return chatOutfit();
   if (!needAI()) return; let image; const pic = h('div', {}), occ = h('input', { maxLength:150, placeholder:'e.g. school event, dinner with friends' });
@@ -242,6 +243,69 @@ function posture() {
     sheet('Your posture tips', tips.length ? h('ul', {}, tips.map(t => h('li', {}, t))) : h('p', {}, 'Nothing stands out. Keep changing position through the day.'), h('p', { class:'mute' }, 'This is a general self-check, not a diagnosis. There is no single perfect posture. If you have pain, numbness or a visible curve, tell a parent and see a doctor.')); }, 'pri full'));
 }
 
+function tools() {
+  const k = C.dayKey(), lim = X.limitFor(S, k), used = S.social[k] || 0, run = timerCard();
+  return [head('Tools'), run, h('div', { class:'card' }, h('h3', {}, 'Focus time'), h('p', {}, S.focus[k] ? `${X.minutesText(S.focus[k])} focused today` : 'Pick a length, put the phone down and work.'), !run && btn('Start focus time', focusSheet, 'pri full')),
+    h('div', { class:'card' }, h('h3', {}, 'Social media time'), h('p', {}, `${X.minutesText(used)} used of ${X.minutesText(lim)} today`), h('div', { class:'bar' }, h('i', { style:`width:${lim ? Math.min(100, used / lim * 100) : 100}%` })), h('p', { class:'mute' }, `Move first, then get up to ${S.limits.chunk} minutes. Only counts time you start here.`), !run && btn('Move to unlock time', socialSheet, 'pri full'), btn('Change my limits', limitsSheet, 'full'), btn('Set up the real phone lock', lockGuide, 'full')),
+    h('div', { class:'card' }, h('h3', {}, 'Breathing'), h('p', {}, 'Slow breathing for before an exam, a talk or sleep.'), btn('Start breathing', breathing, 'pri full')),
+    h('div', { class:'card' }, h('h3', {}, 'Progress'), h('p', {}, `${X.badges(S).filter(b => b.got).length} badges earned`), btn('See my progress', progress, 'full')), ...checkCards()].filter(Boolean);
+}
+function challengeCard() {
+  const k = C.dayKey(), c = S.chal[k] || { shift:0 }, put = v => { S.chal[k] = { ...c, ...v }; save(); render(); };
+  return [h('h2', {}, 'Today’s challenge'), h('div', { class:'card' }, h('label', { class:`check ${c.done ? 'done' : ''}`, style:'margin:0' }, h('input', { type:'checkbox', checked:!!c.done, onchange:e => put({ done:e.target.checked }) }), h('span', { class:'t grow' }, X.challengeFor(k, c.shift))), !c.done && btn('Show me another', () => put({ shift:c.shift + 1 }), 'ghost'))];
+}
+// One timer at a time. It is saved with real start and end times, so it survives closing the app.
+let audio, lock, rang = false;
+async function keepAwake() { try { lock = await navigator.wakeLock?.request('screen'); } catch { /* optional */ } }
+function startTimer(kind, mins) { try { audio ||= new AudioContext(); audio.resume(); } catch { /* sound is optional */ } const now = Date.now(); S.timer = { kind, start:now, end:now + mins * 60000, left:0 }; rang = false; save(); if (kind === 'focus') keepAwake(); render(true); }
+function stopTimer() {
+  const t = S.timer; if (!t) return; const key = C.dayKey(new Date(t.start)), past = Math.max(0, Date.now() - t.start), social = t.kind === 'social';
+  const mins = social ? Math.min(180, Math.max(1, Math.ceil(past / 60000))) : Math.floor(Math.min(past, t.end - t.start) / 60000);
+  const log = social ? S.social : S.focus; log[key] = (log[key] || 0) + mins; S.timer = null; lock?.release?.(); lock = null; save(); render(); toast(social ? `${X.minutesText(mins)} of social media logged` : mins ? `${X.minutesText(mins)} of focus logged` : 'Focus time ended');
+}
+function timerCard() {
+  const t = S.timer; if (!t) return null; const over = Date.now() >= t.end, late = Math.floor((Date.now() - t.end) / 60000);
+  return h('div', { class:'card', role:'timer' }, h('h3', {}, t.kind === 'focus' ? 'Focus time' : 'Social media time'), h('div', { class:'big', id:'clock', style:'margin:12px 0' }, over ? 'Time’s up' : X.clock(t.end - Date.now())),
+    t.kind === 'focus' ? h('p', { class:'mute' }, `Left this screen ${t.left} ${t.left === 1 ? 'time' : 'times'}`) : h('p', { class:'mute' }, over && late ? `${late} min over. Tap Stop so it is logged.` : 'Come back here when you finish. Android may silence this timer in the background, so set a phone alarm too.'),
+    btn(over ? (t.kind === 'focus' ? 'Finish' : 'Stop') : 'End now', stopTimer, over ? 'pri full' : 'full'));
+}
+setInterval(() => { const t = S.timer; if (!t || document.hidden) return; if (Date.now() < t.end) { const c = document.getElementById('clock'); if (c) c.textContent = X.clock(t.end - Date.now()); return; } if (rang) return; rang = true; navigator.vibrate?.([300,150,300]); try { const o = audio.createOscillator(), g = audio.createGain(); g.gain.value = .15; o.frequency.value = 660; o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + .6); } catch { /* sound is optional */ } toast('Time’s up'); if (tab === 'today' || tab === 'tools') render(); }, 500);
+document.addEventListener('visibilitychange', () => { const t = S.timer; if (t?.kind !== 'focus' || Date.now() >= t.end) return; if (document.hidden) { t.left++; save(); } else { keepAwake(); if ((tab === 'today' || tab === 'tools') && !closers.length) render(); } });
+const numIn = (v, min, max) => h('input', { type:'number', inputMode:'numeric', min, max, value:v });
+function focusSheet() {
+  const n = numIn(25, 5, 180), close = sheet('Focus time', h('div', { class:'chips' }, [15,25,45,60].map(m => btn(`${m} min`, () => { n.value = m; }))), field('Minutes', n), h('p', { class:'mute' }, 'Upbeat keeps the screen on and counts how often you leave. It cannot block other apps, so turn on your phone’s own block first.'), btn('How to block apps', lockGuide, 'full'), btn('Start', () => { const m = Math.round(Number(n.value)); if (!(m >= 5 && m <= 180)) return toast('Choose 5 to 180 minutes.'); close(); startTimer('focus', m); }, 'pri full'));
+}
+function socialSheet() {
+  const k = C.dayKey(), left = X.limitFor(S, k) - (S.social[k] || 0);
+  if (left <= 0) return sheet('That’s today’s limit', h('p', {}, 'You have used the social media time you set for today. It starts again tomorrow.'));
+  const m = Math.min(left, S.limits.chunk); let pick; const go = btn(`I did it: start ${m} min`, () => { close(); startTimer('social', m); }, 'pri full'); go.disabled = true;
+  const chips = h('div', { class:'chips' }, X.MOVES.map(x => btn(x, e => { pick = x; go.disabled = false; [...chips.children].forEach(b => b.classList.toggle('on', b === e.target)); })));
+  const close = sheet('Move first', h('p', {}, 'Pick one and do it now. Stop if anything hurts.'), chips, go);
+}
+function limitsSheet() {
+  const a = numIn(S.limits.weekday, 0, 600), b = numIn(S.limits.weekend, 0, 600), c = numIn(S.limits.chunk, 3, 30);
+  const close = sheet('My limits', field('Monday to Friday (minutes a day)', a), field('Saturday and Sunday (minutes a day)', b), field('Minutes between exercises (3 to 30)', c), h('p', { class:'mute' }, 'These control Upbeat’s timer only. Set the same numbers in your phone’s settings for a real lock.'), btn('Save limits', () => { if ([a,b,c].some(i => i.value === '' || !i.checkValidity())) return toast('Check the numbers and try again.'); S.limits = X.cleanLimits({ weekday:a.value, weekend:b.value, chunk:c.value }); save(); close(); render(); toast('Limits saved'); }, 'pri full'));
+}
+function lockGuide() {
+  const ol = (...x) => h('ol', {}, x.map(t => h('li', {}, t)));
+  sheet('Set up the real lock', h('p', {}, 'A web app cannot lock a phone or block apps. Your phone can. Menu names vary by model.'),
+    h('div', { class:'card' }, h('h3', {}, 'Lock the whole phone at a daily limit'), ol('Open Settings and search for “Parental controls”.', 'Turn it on and let a parent choose the PIN.', `Set a daily limit: ${X.minutesText(S.limits.weekday)} Monday to Friday, ${X.minutesText(S.limits.weekend)} Saturday and Sunday.`), h('p', { class:'mute' }, 'If you do not see it, a parent can set the same limits with Google Family Link. Keep calls, maps and school apps allowed.')),
+    h('div', { class:'card' }, h('h3', {}, 'Limit or block distracting apps'), ol('Open Settings, then Digital Wellbeing.', 'Set an app timer for each social media app or game.', 'For focus time, look for Focus mode. On Samsung, look in Modes and Routines for a mode that restricts app usage.')),
+    h('div', { class:'card' }, h('h3', {}, 'Force exercise before social media'), h('p', {}, 'This needs a Play Store app that blocks apps until you exercise. Ask a parent first: these apps need the powerful Accessibility permission and often the camera.')));
+}
+function breathing() {
+  const ball = h('div', { class:'ball' }), say = h('p', { class:'big', style:'font-size:26px;text-align:center', role:'status' }, 'Ready?'), rest = h('p', { class:'mute', style:'text-align:center' }, 'In for 4, out for 6'); let run = 0;
+  const opts = h('div', { class:'row' }, [1,3,5].map(m => btn(`${m} min`, async () => {
+    const me = ++run, end = Date.now() + m * 60000; opts.hidden = true; const wait = async ms => { const u = Date.now() + ms; while (Date.now() < u && ball.isConnected && me === run) { rest.textContent = `${X.clock(end - Date.now())} left`; await new Promise(r => setTimeout(r, 200)); } return ball.isConnected && me === run; };
+    while (Date.now() < end) { say.textContent = 'Breathe in'; ball.style.transitionDuration = '4s'; ball.classList.add('in'); if (!await wait(4000)) return; say.textContent = 'Breathe out'; ball.style.transitionDuration = '6s'; ball.classList.remove('in'); if (!await wait(6000)) return; }
+    S.breaths++; save(); say.textContent = 'Well done'; rest.textContent = 'Carry on when you are ready.'; opts.hidden = false; }, 'grow')));
+  sheet('Breathing', h('div', { class:'ballbox' }, ball), say, rest, opts, h('p', { class:'mute' }, 'Breathe gently. If you feel dizzy, stop and breathe normally. If worry often gets in the way, talk to an adult you trust.'));
+}
+function progress() {
+  const w = X.weeks(S, C.dayKey()), b = X.badges(S);
+  sheet('Your progress', h('div', { class:'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['','Tasks','Focus','Social','Challenges'].map(t => h('th', { scope:'col' }, t)))), h('tbody', {}, w.map((x, i) => h('tr', {}, h('th', { scope:'row' }, ['Last 7 days','1 week before','2 weeks before','3 weeks before'][i]), h('td', {}, x.due ? `${x.done}/${x.due}` : '–'), h('td', {}, X.minutesText(x.focus)), h('td', {}, X.minutesText(x.social)), h('td', {}, String(x.chal))))))), h('h2', {}, 'Badges'), b.map(x => h('div', { class:'row', style:'padding:9px 0;border-bottom:1px solid var(--line)' }, h('span', { class:'grow' }, x.name), h('b', { class:x.got ? 'got' : 'mute' }, x.got ? 'Earned' : `${x.have}/${x.need}`))), h('p', { class:'mute' }, 'Badges never reset, so missing a day costs nothing.'));
+}
+
 function settings() {
   const f = profileForm(S.profile), hide = h('input', { type:'checkbox', checked:S.hideKcal }), model = select(MODELS, S.model), key = h('input', { type:'password', autocomplete:'off', placeholder:apiKey ? 'Key saved. Enter a new one to replace it' : 'sk-…' }), ok = h('input', { type:'checkbox' });
   const close = sheet('Settings', f.nodes, h('label', { class:'check' }, hide, 'Hide calorie numbers'), btn('Save', () => { const p = f.get(); if (!p) return toast('Choose your age.'); S.profile = p; S.hideKcal = hide.checked; S.model = model.value; save(); close(); render(); toast('Saved'); }, 'pri full'),
@@ -252,7 +316,7 @@ function settings() {
 }
 function exportData() { const u = URL.createObjectURL(new Blob([JSON.stringify(S)], { type:'application/json' })); h('a', { href:u, download:`upbeat-${C.dayKey()}.json` }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 function importData() {
-  const i = h('input', { type:'file', accept:'application/json,.json' }); i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (d.v !== 1 || !d.profile || ![d.meals,d.tasks,d.chat].every(Array.isArray) || !d.meals.every(m => m.day && Array.isArray(m.items)) || !d.tasks.every(t => Array.isArray(t.days))) throw 0; confirmSheet('Replace your data?', `The backup has ${d.meals.length} meals and ${d.tasks.length} tasks. It replaces what is here now.`, 'Restore', () => { S = { ...fresh(), ...d }; save(); closers.slice().forEach(c => c()); render(true); toast('Restored'); }); } catch { toast('That is not an Upbeat backup.'); } }; i.click();
+  const i = h('input', { type:'file', accept:'application/json,.json' }); i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (d.v !== 1 || !d.profile || ![d.meals,d.tasks,d.chat].every(Array.isArray) || !d.meals.every(m => m.day && Array.isArray(m.items)) || !d.tasks.every(t => Array.isArray(t.days)) || ['focus','social','chal','done'].some(k => d[k] != null && (typeof d[k] !== 'object' || Array.isArray(d[k])))) throw 0; confirmSheet('Replace your data?', `The backup has ${d.meals.length} meals and ${d.tasks.length} tasks. It replaces what is here now.`, 'Restore', () => { S = { ...fresh(), ...d, limits:X.cleanLimits(d.limits), timer:null }; save(); closers.slice().forEach(c => c()); render(true); toast('Restored'); }); } catch { toast('That is not an Upbeat backup.'); } }; i.click();
 }
 
 // Android back button: close the top sheet, then return to Today, then leave.
