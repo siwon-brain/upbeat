@@ -1,0 +1,1 @@
+{"name":"upbeat","version":"1.0.0","private":true,"type":"module","scripts":{"build":"esbuild src/main.js --bundle --minify --target=chrome100 --outfile=docs/app.js","test":"node test/e2e.mjs"},"devDependencies":{"esbuild":"^0.28.2"}}
