@@ -44,6 +44,23 @@ async function work(button, label, fn) {
 }
 function needAI() { if (aiReady()) return true; sheet('AI needs setting up', h('p', {}, S.profile?.age === 'u13' ? 'AI features are off for under-13s. Everything else works.' : 'A parent or guardian needs to add their OpenAI API key in Settings. Barcode, food search and manual logging work without it.'), S.profile?.age !== 'u13' && btn('Open Settings', () => { closers.at(-1)(); settings(); }, 'pri full')); return false; }
 
+const viaChat = () => !apiKey && S.profile?.age !== 'u13';
+async function toChatGPT(prompt) { const w = window.open('about:blank', '_blank'); try { await navigator.clipboard.writeText(prompt); if (w) { w.opener = null; w.location = 'https://chatgpt.com/'; } toast('Prompt copied. Paste it into ChatGPT.'); } catch { w?.close(); const t = h('textarea', { rows:10, readOnly:true }); t.value = prompt; sheet('Copy this into ChatGPT', t); t.select(); } }
+const pasteBox = () => h('textarea', { rows:4, maxLength:20000, placeholder:'Paste the reply here' });
+function chatMeal() {
+  const ta = h('textarea', { rows:2, maxLength:600, placeholder:'e.g. chicken rice, ate half the rice, extra sauce' }), box = pasteBox();
+  const close = sheet('Check a meal with ChatGPT', field('1. Describe it (sauce, oil and how much you ate)', ta), btn('Copy prompt and open ChatGPT', () => toChatGPT(AI.mealPrompt(ta.value.trim(), S.profile.diet)), 'pri full'), h('p', { class:'mute' }, 'In ChatGPT, paste the prompt and attach your meal photo. Keep faces and names out of it.'), field('2. Paste ChatGPT’s final reply', box),
+    btn('Read reply', () => { const r = AI.readReply(box.value, 'upbeat_meal'); if (!Array.isArray(r?.items) || !r.items.length) return toast('No meal found. Copy the whole code block from ChatGPT.'); close(); mealSheet({ name:String(r.name || 'Meal').slice(0,100), items:r.items.slice(0,30).filter(i => i && typeof i === 'object').map(C.cleanItem), good:String(r.good || '').slice(0,300), next:String(r.try_next || '').slice(0,300), src:'ChatGPT estimate' }); }, 'full'));
+}
+function chatOutfit() { const o = h('input', { maxLength:150, placeholder:'e.g. school event' }); sheet('Outfit check with ChatGPT', h('p', {}, 'Photograph only the clothes, not you. Then paste the prompt into ChatGPT and attach the photo.'), field('Where are you wearing it?', o), btn('Copy prompt and open ChatGPT', () => toChatGPT(AI.outfitPrompt(o.value.trim())), 'pri full')); }
+function chatCoach() {
+  const box = pasteBox();
+  return [head('Coach'), h('p', { class:'mute' }, 'Plan with ChatGPT, then bring the plan back here. AI can be wrong, and a real person is better for anything serious.'),
+    h('div', { class:'card' }, h('h3', {}, '1. Plan it in ChatGPT'), h('p', {}, 'The prompt includes your age, activity, food needs, today’s meals and your plan.'), btn('Copy prompt and open ChatGPT', () => toChatGPT(AI.planPrompt(context())), 'pri full')),
+    h('div', { class:'card' }, h('h3', {}, '2. Bring it back'), h('p', {}, 'When you are happy, tell ChatGPT “send it to my app”, then copy its reply.'), field('ChatGPT’s reply', box), btn('Read plan', () => { const r = AI.readReply(box.value, 'upbeat_plan'), add = (Array.isArray(r?.add) ? r.add : []).filter(t => t && t.title && Array.isArray(t.days)).slice(0,5).map(cleanTask).filter(t => t.days.length), remove = (Array.isArray(r?.remove) ? r.remove : []).filter(i => S.tasks.some(t => t.id === i && !t.ended));
+      if (!add.length && !remove.length) return toast('No plan found. Copy the whole code block from ChatGPT.'); S.chat.push({ role:'assistant', text:'Your plan from ChatGPT', add, remove }); S.chat = S.chat.slice(-100); save(); render(); scrollTo(0, document.body.scrollHeight); }, 'full')),
+    S.chat.slice(-3).map(m => m.add && proposal(m))].flat(9).filter(Boolean);
+}
 const help = () => h('div', { class:'note' }, h('b', {}, 'You deserve support from a real person'), h('p', {}, 'Please talk to an adult you trust now, such as a parent or school counsellor. In Singapore, SOS is available 24 hours on 1767. If you are in immediate danger, call 995 or 999. Elsewhere, call your local emergency number.'));
 function pickPhoto(camera, cb) {
   const i = h('input', { type:'file', accept:'image/*' }); if (camera) i.setAttribute('capture','environment');
@@ -75,7 +92,7 @@ function profileForm(p = {}) {
 function welcome() {
   const f = profileForm();
   return [h('h1', {}, 'Welcome to Upbeat'), h('p', { class:'mute' }, 'Check your meals, get a coach, and build a plan that is yours.'), h('div', { class:'card' }, f.nodes, btn('Start', () => { const p = f.get(); if (!p) return toast('Choose your age first.'); S.profile = p; save(); render(true); }, 'pri full')),
-    h('p', { class:'mute' }, 'Your log stays on this phone. AI features send only what you submit, plus the context the coach needs, to OpenAI.')];
+    h('p', { class:'mute' }, 'Your log stays on this phone. AI features send only what you submit, plus the context the coach needs, to ChatGPT or OpenAI.')];
 }
 function energyCard() {
   const t = C.total(S.meals.filter(m => m.day === day).flatMap(m => m.items)), ref = C.energyReference(S.profile);
@@ -108,6 +125,7 @@ function addMeal() {
 }
 const recent = () => { const seen = new Set(); return [...S.meals].reverse().filter(m => !seen.has(m.name) && seen.add(m.name)).slice(0, 5); };
 function aiMeal(image, thumb, text = '') {
+  if (viaChat()) return chatMeal();
   if (!needAI()) return;
   const pic = h('div', {}), ta = h('textarea', { rows:3, maxLength:600, placeholder:'e.g. chicken rice, ate half the rice, extra sauce' }); ta.value = text;
   const set = (i, t) => { image = i; thumb = t; pic.replaceChildren(h('img', { class:'shot', src:i, alt:'Your meal' })); }; if (image) set(image, thumb);
@@ -128,7 +146,7 @@ function mealSheet(m, ai) {
   const re = btn('Update estimate', () => { const t = [ai.text, ...Object.entries(answers).map(([q, a]) => `${q} ${a}`)].filter(Boolean).join('. '); close(); aiMeal(ai.image, draft.thumb, t); document.querySelector('.sheet .pri').click(); }, 'full'); re.hidden = true;
   const close = sheet(m.id ? 'Your meal' : 'Review meal', draft.thumb && h('img', { class:'shot', src:ai?.image || draft.thumb, alt:'' }), field('Name', name), h('p', { class:'mute' }, draft.src), list, btn('Add a food', () => foodForm(i => { draft.items.push(i); draw(); }), 'ghost'), sum, qs.length && h('div', { class:'card' }, h('h3', {}, 'Make it more accurate'), qs, re),
     (draft.good || draft.next) && h('div', { class:'card' }, h('h3', {}, 'Meal check'), draft.good && h('p', {}, draft.good), draft.next && h('p', {}, draft.next)),
-    draft.src === 'AI estimate' && h('div', { class:'note' }, 'This is an estimate, and it cannot confirm allergens. Check labels or ask the seller if you have an allergy.'),
+    /estimate/.test(draft.src) && h('div', { class:'note' }, 'This is an estimate, and it cannot confirm allergens. Check labels or ask the seller if you have an allergy.'),
     btn(m.id ? 'Save changes' : 'Save meal', () => { if (!draft.items.length) return toast('Add at least one food.'); draft.name = name.value.trim() || draft.items[0].name; if (m.id) S.meals[S.meals.findIndex(x => x.id === m.id)] = draft; else S.meals.push({ ...draft, id:id(), day }); save(); close(); render(); toast('Saved'); }, 'pri full'),
     m.id && btn('Delete meal', () => confirmSheet('Delete this meal?', 'This cannot be undone.', 'Delete', () => { S.meals = S.meals.filter(x => x.id !== m.id); save(); close(); render(); }), 'full'));
   draw();
@@ -177,6 +195,7 @@ function proposal(m) {
 const DN = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], days = d => d.length === 7 ? 'Every day' : d.map(i => DN[i]).join(', ');
 const cleanTask = t => ({ title:String(t.title).slice(0,80), detail:String(t.detail || '').slice(0,300), minutes:Math.round(C.num(t.minutes, 180)), days:[...new Set(t.days)].filter(d => DN[d]).sort() });
 function coachView() {
+  if (viaChat()) return chatCoach();
   const ta = h('textarea', { rows:1, maxLength:1500, placeholder:'Message your coach', 'aria-label':'Message your coach' }), send = ib('send','Send',() => say(ta.value, ta),'pri');
   const starters = ['Help me build a weekly plan','How is my eating today?','Review my week and adjust my plan'];
   document.body.append(h('div', { class:'composer' }, h('div', { class:'row' }, ta, send)));
@@ -211,6 +230,7 @@ function taskForm(t) {
 
 function checks() { return [head('Checks'), h('div', { class:'card' }, h('h3', {}, 'Outfit check'), h('p', {}, 'Lay the clothes flat or hang them up, then get honest feedback on colours and occasion.'), btn('Check an outfit', outfit, 'pri full')), h('div', { class:'card' }, h('h3', {}, 'Posture check'), h('p', {}, 'A two-minute check against a wall. No photo needed.'), btn('Start posture check', posture, 'pri full'))]; }
 function outfit() {
+  if (viaChat()) return chatOutfit();
   if (!needAI()) return; let image; const pic = h('div', {}), occ = h('input', { maxLength:150, placeholder:'e.g. school event, dinner with friends' });
   const go = btn('Get feedback', () => work(go, 'Looking…', async () => { if (!image) return toast('Add a photo first.'); const r = await AI.checkOutfit(cfg(), { image, text:occ.value }); if (!r.usable) return toast(r.problem || 'Use a photo of the clothes on their own.'); close();
     sheet('Outfit feedback', h('img', { class:'shot', src:image, alt:'Your outfit' }), h('div', { class:'row', style:'margin-top:14px' }, h('div', { class:'big' }, `${Math.round(Math.max(1, C.num(r.score, 10)))}/10`), h('span', { class:'mute' }, 'for this occasion')), h('p', {}, r.summary), h('h2', {}, 'What works'), h('ul', {}, r.works.map(x => h('li', {}, x))), h('h2', {}, 'What to try'), h('ul', {}, r.improve.map(x => h('li', {}, x)))); }), 'pri full');
@@ -225,7 +245,7 @@ function posture() {
 function settings() {
   const f = profileForm(S.profile), hide = h('input', { type:'checkbox', checked:S.hideKcal }), model = select(MODELS, S.model), key = h('input', { type:'password', autocomplete:'off', placeholder:apiKey ? 'Key saved. Enter a new one to replace it' : 'sk-…' }), ok = h('input', { type:'checkbox' });
   const close = sheet('Settings', f.nodes, h('label', { class:'check' }, hide, 'Hide calorie numbers'), btn('Save', () => { const p = f.get(); if (!p) return toast('Choose your age.'); S.profile = p; S.hideKcal = hide.checked; S.model = model.value; save(); close(); render(); toast('Saved'); }, 'pri full'),
-    h('h2', {}, 'AI setup (parent or guardian)'), h('p', { class:'mute' }, 'This uses your own OpenAI API account, which charges per use. Create a separate key for this app and set a low spending limit, because the key is stored in this browser and someone with the unlocked phone could get it. Food and outfit photos, chats, age, activity, food needs, meal names and the plan are sent to OpenAI. OpenAI says API data is not used for training by default and may be kept for up to 30 days to monitor for abuse.'), field('Model', model), field('OpenAI API key', key), h('label', { class:'check' }, ok, 'I am the parent or guardian and I agree to this'),
+    h('h2', {}, 'Built-in AI (optional, parent or guardian)'), h('p', { class:'mute' }, 'You do not need this to use ChatGPT copy and paste. It puts the AI inside Upbeat using your own OpenAI API account, which charges per use. Create a separate key for this app and set a low spending limit, because the key is stored in this browser and someone with the unlocked phone could get it. Food and outfit photos, chats, age, activity, food needs, meal names and the plan are sent to OpenAI. OpenAI says API data is not used for training by default and may be kept for up to 30 days to monitor for abuse.'), field('Model', model), field('OpenAI API key', key), h('label', { class:'check' }, ok, 'I am the parent or guardian and I agree to this'),
     btn('Save AI setup', async () => { if (f.get()?.age === 'u13') return toast('AI is off for under-13s.'); if (!key.value.trim() && !apiKey) return toast('Enter a key.'); if (!ok.checked) return toast('A parent or guardian needs to agree first.'); try { if (key.value.trim()) { apiKey = key.value.trim(); localStorage.setItem(KEY, apiKey); } S.model = model.value; save(); close(); render(); toast('AI setup saved'); } catch { toast('The key could not be saved.'); } }, 'full'),
     apiKey && btn('Remove key', async () => { try { localStorage.removeItem(KEY); apiKey = ''; close(); toast('Key removed'); } catch { toast('The key could not be removed.'); } }, 'full'),
     h('h2', {}, 'Your data'), h('p', { class:'mute' }, 'Clearing site data in Chrome deletes your log. Export a backup first. Backups never include the key.'), btn('Export backup', exportData, 'full'), btn('Restore backup', importData, 'full'), btn('Clear coach chat', () => confirmSheet('Clear the chat?', 'Your plan and meals stay.', 'Clear chat', () => { S.chat = []; save(); render(); }), 'full'), btn('Delete all data', () => confirmSheet('Delete everything?', 'This removes your meals, plan, chat and AI key from this phone.', 'Delete everything', async () => { try { localStorage.removeItem(KEY); } catch { return toast('The key could not be removed.'); } apiKey = ''; S = fresh(); save(); close(); render(true); }), 'full'));

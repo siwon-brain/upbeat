@@ -27,7 +27,15 @@ try {
   await p.goto(`http://localhost:${srv.address().port}/`); await shot('welcome');
   await click('Start'); await text('Choose your age first.'); await p.getByLabel('Age').selectOption('15'); await click('Start'); await text('Your plan is empty');
   assert.equal((await state()).tasks.length, 0, 'no preset routine'); await text('2,000–2,600');
-  await click('Add a meal'); await click('Photo or description'); await text('AI needs setting up'); await click('Open Settings');
+  // ChatGPT copy-and-paste mode (no key)
+  await ctx.grantPermissions(['clipboard-read','clipboard-write']); await ctx.route('https://chatgpt.com/**', r => r.fulfill({ body:'ok' }));
+  await click('Coach'); await shot('chatgpt'); const pop = p.waitForEvent('popup'); await click('Copy prompt and open ChatGPT'); const w = await pop; await w.waitForURL('https://chatgpt.com/'); await w.close(); await p.bringToFront();
+  const clip = await p.evaluate(() => navigator.clipboard.readText()); assert(clip.includes('send it to my app') && clip.includes('Never recommend weight loss') && clip.includes('"age":"15"'));
+  await p.getByLabel('ChatGPT’s reply').fill('sorry, no'); await click('Read plan'); await text('No plan found');
+  await p.getByLabel('ChatGPT’s reply').fill('Here you go:\n```json\n{"upbeat_plan":{"add":[{"title":"Stretch","detail":"","minutes":10,"days":[1,9]},{"title":"bad"}],"remove":["nope"]}}\n```'); await click('Read plan'); await text('Suggested plan changes'); assert.equal((await state()).tasks.length, 0);
+  await click('Update my plan'); assert.deepEqual((await state()).tasks.map(t => [t.title, t.days]), [['Stretch',[1]]]); await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('upbeat-v1')); s.tasks = []; s.chat = []; localStorage.setItem('upbeat-v1', JSON.stringify(s)); }); await p.reload();
+  await click('Add a meal'); await click('Photo or description'); await p.getByLabel('2. Paste').fill('{"upbeat_meal":{"name":"Laksa","items":[{"name":"Laksa","grams":500,"kcal":600,"kcal_low":500,"kcal_high":750,"protein":25,"carbs":60,"fat":30,"fibre":4}],"good":"Filling.","try_next":"Add fruit."}}'); await click('Read reply'); await text('600 kcal (likely 500–750)'); await click('Close');
+  await click('Settings');
   await p.getByLabel('OpenAI API key').fill('sk-test'); await click('Save AI setup'); await text('needs to agree'); await p.getByLabel('I am the parent').check(); await shot('settings'); await click('Save AI setup'); await text('AI setup saved');
   assert(!JSON.stringify(await state()).includes('sk-test'), 'key never in backup/state');
   await click('Add a meal'); await click('Photo or description'); const fc = p.waitForEvent('filechooser'); await click('Choose photo'); await (await fc).setFiles(png); await p.locator('.sheet .shot').waitFor();

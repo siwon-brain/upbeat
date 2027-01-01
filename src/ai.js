@@ -36,3 +36,13 @@ export async function selfHarmFlag(key, text) {
   const c = (await r.json()).results?.[0]?.categories || {};
   return Object.entries(c).some(([k, v]) => v && k.startsWith('self-harm'));
 }
+
+// ChatGPT copy-and-paste mode: no key. The user carries the prompt over and the answer back.
+const START = 'You are helping me use my habit app. Follow these rules for this whole chat.\n' + SAFE;
+export const planPrompt = context => `${START}\n\nBe my coach for habits, movement, sleep, studying and confidence. Build a weekly plan WITH me: ask about my goals, free time, equipment, injuries and current activity, one or two questions at a time, before suggesting tasks. Start small, include rest days, and make the plan easier if I often miss tasks. Exercise must be age-appropriate with no maximal lifting.\n\nWhen I say "send it to my app", reply with only one code block containing JSON in exactly this form (at most 5 new tasks; days use 0=Sunday to 6=Saturday; minutes is 0 if not timed; remove lists ids of current tasks to drop):\n{"upbeat_plan":{"add":[{"title":"","detail":"","minutes":0,"days":[1,3]}],"remove":[]}}\n\nMy app data: ${JSON.stringify(context)}\n\nStart by asking your first question.`;
+export const mealPrompt = (text, diet) => `${START}\n\nEstimate the nutrition of my meal from the photo I attach and this description: ${text || '(none)'}. Dietary needs: ${diet || 'none given'}. List each component separately, including likely cooking oil, sauces and sugary drinks, because photo estimates usually come out too low. Give an honest kcal_low to kcal_high range. Never claim it is allergen-free or halal. "good" is one sentence on what the meal provides; "try_next" is one optional thing to add, never eating less. If portion or sauce is unclear, ask me at most 2 questions first. Then reply with only one code block containing JSON in exactly this form (numbers only, grams for macros):\n{"upbeat_meal":{"name":"","items":[{"name":"","grams":0,"kcal":0,"kcal_low":0,"kcal_high":0,"protein":0,"carbs":0,"fat":0,"fibre":0}],"good":"","try_next":""}}`;
+export const outfitPrompt = occasion => `${START}\n\nI am attaching a photo of clothes laid flat or on a hanger. Give honest feedback on the clothes only for this occasion: ${occasion || 'everyday'}. Score how well the outfit works out of 10, then give up to 3 things that work and up to 3 to try. Prefer swaps of things people commonly own over buying.`;
+export function readReply(text, key) {
+  const t = text.replace(/[\u201c\u201d]/g, '"'), a = t.indexOf('{'), b = t.lastIndexOf('}');
+  try { const v = JSON.parse(t.slice(a, b + 1))[key]; return v && typeof v === 'object' ? v : null; } catch { return null; }
+}
